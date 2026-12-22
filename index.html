@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Мой иврит</title>
+<link href="https://fonts.googleapis.com/css2?family=Frank+Ruhl+Libre:wght@500;700&family=Golos+Text:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#eef2f8;--card:#fff;--ink:#17233f;--blue:#2447b5;--gold:#e8b23a;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#101829;--card:#1a2540;--ink:#e8edf8;--blue:#8fa8ff}}
+body{margin:0 auto;max-width:640px;padding:16px;background:var(--bg);color:var(--ink);font:16px/1.5 'Golos Text',sans-serif}
+button,select,input{font:inherit;color:inherit;background:var(--card);border:1px solid var(--blue);border-radius:8px;padding:8px 12px;margin:3px;cursor:pointer}
+a{color:var(--blue)}
+#box{background:var(--card);border-radius:120px 120px 16px 16px;border-top:6px solid var(--gold);padding:40px 18px 20px;text-align:center;margin-top:12px}
+.he{font-family:'Frank Ruhl Libre',serif;font-size:44px;line-height:1.5;direction:rtl}
+.opt{display:block;width:100%;margin:8px 0}.ok{background:#2e8b57;color:#fff}.no{background:#b23a48;color:#fff}
+pre{white-space:pre-wrap;text-align:start;font:inherit}
+</style></head><body>
+<h1>Мой иврит</h1>
+<div id="stats"></div>
+<select id="lesson"></select><label><input type="checkbox" id="nik" checked> огласовки</label>
+<nav>
+<button data-m="cards">Карточки</button><button data-m="quiz">Тест</button><button data-m="listen">На слух</button><button data-m="build">Собери фразу</button><button data-m="ai">Помощник</button><button data-m="files">Материалы</button>
+</nav>
+<div id="box">Загружаю уроки…</div>
+<p><button id="reload">Обновить</button> <a id="run" target="_blank">Забрать новое с сайта курса</a><br>
+<button id="save">Сохранить прогресс в файл</button> <label>Загрузить: <input type="file" id="load" accept=".json"></label></p>
+<script>
+const $=s=>document.querySelector(s), box=$('#box');
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const bare=s=>s.replace(/[\u0591-\u05C7]/g,'');
+const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{alert('Браузер не даёт сохранить данные')}}};
+let P=store.get('progress',{}), words=[], data={files:{},lessons:{}}, mode='cards', cur;
+const DAYS=[0,1,2,4,9,21], key=w=>bare(w.he)+'|'+w.ru;
+const show=w=>$('#nik').checked?w.he:(w.plain||bare(w.he));
+const both=w=>`<div class="he">${esc(w.he)}</div><div class="he">${esc(w.plain||bare(w.he))}</div><p>[${esc(w.tr)}]<br><b>${esc(w.ru)}</b></p><p dir="rtl" class="he" style="font-size:26px">${esc(w.ex)}</p><p>${esc(w.ex_tr)}<br>${esc(w.ex_ru)}</p>`;
+const shuffle=a=>a.map(x=>[Math.random(),x]).sort((a,b)=>a[0]-b[0]).map(x=>x[1]);
+function say(t){const u=new SpeechSynthesisUtterance(t);u.lang='he-IL';u.rate=.8;const v=speechSynthesis.getVoices().find(v=>/^(he|iw)/i.test(v.lang));if(v)u.voice=v;speechSynthesis.cancel();speechSynthesis.speak(u)}
+function mark(w,good){const p=P[key(w)]||{box:0,err:0,ok:0};p.box=good?Math.min(p.box+1,5):1;good?p.ok++:p.err++;p.due=Date.now()+(good?DAYS[p.box]*864e5:0);P[key(w)]=p;store.set('progress',P);stats()}
+const pool=()=>{const l=$('#lesson').value;return words.filter(w=>l=='all'||(l=='weak'?P[key(w)]?.err&&P[key(w)].box<4:w.lesson==l))};
+function stats(){const v=Object.values(P),known=words.filter(w=>P[key(w)]?.box>=4).length,due=words.filter(w=>P[key(w)]?.due<=Date.now()).length,ok=v.reduce((s,p)=>s+p.ok,0),all=ok+v.reduce((s,p)=>s+p.err,0);
+$('#stats').innerHTML=`<progress value="${known}" max="${words.length||1}" style="width:100%"></progress>Выучено ${known} из ${words.length}. Повторить: ${due}. Верных ответов: ${all?Math.round(ok/all*100):0}%`}
+// сначала просроченные, потом новые, потом остальные
+function pick(list){const rank=w=>{const p=P[key(w)];return !p?1:p.due<=Date.now()?0:2+p.box};const s=shuffle(list).sort((a,b)=>rank(a)-rank(b));return s.find(w=>w!==cur)||s[0]}
+function render(){
+ if(mode=='files')return files();
+ if(mode=='ai')return ai();
+ let list=pool(); if(mode=='build')list=list.filter(w=>w.ex&&w.ex.trim().split(/\s+/).length>1);
+ if(!list.length){box.textContent='Здесь пока нет слов. Выберите другой урок или заберите материалы с сайта курса.';return}
+ cur=pick(list);({cards,quiz,listen:quiz,build})[mode]();
+}
+function next(){const b=document.createElement('button');b.textContent='Дальше';b.onclick=render;box.append(b)}
+function cards(){
+ box.innerHTML=`<div class="he">${esc(show(cur))}</div><button id="s">Озвучить</button><button id="f">Перевернуть</button>`;
+ $('#s').onclick=()=>say(cur.he);
+ $('#f').onclick=()=>{box.innerHTML=both(cur)+'<button id="s">Озвучить пример</button><br><button id="n">Не знаю</button><button id="y">Знаю</button>';
+  $('#s').onclick=()=>say(cur.ex||cur.he);$('#n').onclick=()=>{mark(cur,false);render()};$('#y').onclick=()=>{mark(cur,true);render()}}
+}
+function quiz(){
+ const listen=mode=='listen', rev=!listen&&Math.random()<.5, val=w=>rev?show(w):w.ru;
+ const opts=shuffle([val(cur),...shuffle([...new Set(words.map(val))].filter(x=>x!==val(cur))).slice(0,3)]);
+ box.innerHTML=listen?'<button id="s">Послушать ещё раз</button>':`<div class="${rev?'':'he'}">${esc(rev?cur.ru:show(cur))}</div>`;
+ if(listen){$('#s').onclick=()=>say(cur.he);say(cur.he)}
+ let answered=false;
+ opts.forEach(o=>{const b=document.createElement('button');b.className='opt'+(rev?' he':'');b.textContent=o;box.append(b);
+  b.onclick=()=>{if(answered)return;answered=true;const good=o===val(cur);mark(cur,good);b.classList.add(good?'ok':'no');
+   box.insertAdjacentHTML('beforeend',both(cur));next()}})
+}
+function build(){
+ const target=show({he:cur.ex}).trim().split(/\s+/);let got=[];
+ box.innerHTML=`<p>${esc(cur.ex_ru)}</p><div class="he" id="out"></div><div dir="rtl" id="bank"></div><button id="r">Сбросить</button>`;
+ $('#r').onclick=build;
+ shuffle(target).forEach(t=>{const b=document.createElement('button');b.textContent=t;b.className='he';$('#bank').append(b);
+  b.onclick=()=>{got.push(t);b.remove();$('#out').textContent=got.join(' ');
+   if(got.length==target.length){const good=got.join(' ')==target.join(' ');mark(cur,good);box.innerHTML=`<h3>${good?'Верно':'Правильный порядок:'}</h3>`+both(cur);say(cur.ex);next()}}})
+}
+function files(){
+ box.innerHTML=Object.entries(data.lessons).sort((a,b)=>b[0]-a[0]).map(([n,l])=>`<h3>Урок ${esc(n)}</h3>`+l.filter(x=>x[1].startsWith('https://')).map(x=>`<p><a href="${esc(x[1])}" target="_blank" rel="noopener">${esc(x[0])}</a></p>`).join('')).join('')
+}
+function ai(){
+ const weak=[...words].filter(w=>P[key(w)]?.err).sort((a,b)=>P[key(b)].err-P[key(a)].err).slice(0,8);
+ const base=(weak.length?weak:shuffle(pool()).slice(0,8)).map(w=>w.he).join(', ');
+ box.innerHTML=`<button id="d">Диалог с трудными словами</button><button id="g">Разобрать грамматику</button><p><input id="q" placeholder="Ваш вопрос или реплика" style="width:90%"><button id="a">Спросить</button><button id="k">Ключ Gemini</button></p><pre id="ans" dir="auto"></pre>`;
+ let hist=store.get('chat',[]);
+ const ask=async text=>{
+  let k=store.get('key','');if(!k){k=prompt('Вставьте ключ Gemini API (хранится только в этом браузере)');if(!k)return;store.set('key',k)}
+  const ans=$('#ans');ans.textContent='Думаю…';
+  hist=[...hist,{role:'user',parts:[{text}]}].slice(-9);
+  try{const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':k},body:JSON.stringify({systemInstruction:{parts:[{text:'Ты репетитор иврита для начинающего. Отвечай по-русски. Иврит пиши с огласовками, рядом транскрипцию и перевод. Кратко.'}]},contents:hist})});
+   const j=await r.json();if(!r.ok)throw Error(j.error?.message||r.status);
+   const t=j.candidates[0].content.parts.map(p=>p.text||'').join('');hist.push({role:'model',parts:[{text:t}]});store.set('chat',hist);ans.textContent=t}
+  catch(e){hist.pop();ans.textContent='Не получилось: '+e.message+'. Проверьте ключ или подождите минуту.'}
+ };
+ $('#d').onclick=()=>ask('Составь короткий живой диалог с этими словами и задай мне вопрос для ответа: '+base);
+ $('#g').onclick=()=>ask('Разбери простыми словами грамматику этих слов и дай 2 упражнения: '+base);
+ $('#a').onclick=()=>$('#q').value&&ask($('#q').value);
+ $('#k').onclick=()=>{const k=prompt('Новый ключ Gemini API');if(k)store.set('key',k)};
+}
+async function load(){
+ try{const r=await fetch('data.json?'+Date.now());if(!r.ok)throw 0;data=await r.json()}catch{box.textContent='Уроков ещё нет. Запустите «Забрать новое с сайта курса», через несколько минут нажмите «Обновить».';return}
+ const seen=new Map();Object.values(data.files).sort((a,b)=>a.lesson-b.lesson).forEach(f=>f.words.forEach(w=>seen.has(key(w))||seen.set(key(w),{...w,lesson:f.lesson})));
+ words=[...seen.values()];
+ const sel=$('#lesson').value||'all';
+ $('#lesson').innerHTML='<option value="all">Все уроки</option><option value="weak">Мои ошибки</option>'+[...new Set(words.map(w=>w.lesson))].sort((a,b)=>b-a).map(n=>`<option value="${+n}">с урока ${+n}</option>`).join('');
+ $('#lesson').value=sel;stats();render();
+}
+document.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{mode=b.dataset.m;render()});
+$('#lesson').onchange=$('#nik').onchange=render;$('#reload').onclick=load;
+const user=location.hostname.split('.')[0], repo=location.pathname.split('/')[1];
+$('#run').href=`https://github.com/${user}/${repo}/actions/workflows/update.yml`;
+$('#save').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(P)]));a.download='ivrit-progress.json';a.click()};
+$('#load').onchange=async e=>{try{P=JSON.parse(await e.target.files[0].text());store.set('progress',P);stats()}catch{alert('Это не файл прогресса')}};
+load();
+</script></body></html>
