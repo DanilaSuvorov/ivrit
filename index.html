@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Мой иврит</title>
+<link href="https://fonts.googleapis.com/css2?family=Frank+Ruhl+Libre:wght@500;700&family=Golos+Text:wght@400;600&display=swap" rel="stylesheet">
+<style>:root{--bg:#eef0fb;--card:#fff;--ink:#12163a;--blue:#3b36c9;--pom:#e0426f;--gold:#ffbf3c;--mute:#6b7096;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#0b0d24;--card:#181b40;--ink:#eef0ff;--blue:#9d97ff;--mute:#a3a8d0}}
+*{box-sizing:border-box}body{margin:0 auto;max-width:720px;padding:14px 14px 100px;background:var(--bg);color:var(--ink);font:16px/1.55 'Golos Text',sans-serif}
+header{display:flex;align-items:center;gap:8px;flex-wrap:wrap}header b{font:700 30px 'Frank Ruhl Libre',serif;margin-inline-end:auto}
+button,select,input,textarea{font:inherit;color:inherit;background:var(--card);border:2px solid color-mix(in srgb,var(--blue) 18%,transparent);border-radius:16px;padding:11px 16px;margin:4px;cursor:pointer;transition:transform .12s,border-color .12s}
+button:hover{border-color:var(--blue);transform:translateY(-2px)}button:active{transform:scale(.97)}:focus-visible{outline:3px solid var(--gold)}
+a{color:var(--blue)}progress{accent-color:var(--pom);height:8px}#stats{font-size:13px;color:var(--mute);margin:6px 4px 14px}
+#box{text-align:center;animation:in .3s}#box:not(.flat){background:var(--card);border-radius:28px;padding:26px 16px;box-shadow:0 18px 40px -24px #1a146080}
+.he{font-family:'Frank Ruhl Libre',serif;font-size:48px;line-height:1.45;direction:rtl}button.he{font-size:28px}
+.opt{display:block;width:100%;margin:9px 0}.ok,.ok:hover{background:#178a5c;color:#fff}.no,.no:hover{background:var(--pom);color:#fff}
+.go{background:linear-gradient(120deg,#4a3fe0,#b23a9a);color:#fff;border:0;font-weight:600;font-size:18px;width:100%}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.grid button{margin:0}.sel{border-color:var(--pom)}
+.hero{background:linear-gradient(140deg,#2a23a8,#6b2fb3 60%,#d6407a);color:#fff;border-radius:200px 200px 28px 28px;padding:40px 20px 20px}
+.ring{width:130px;height:130px;margin:0 auto;border-radius:50%;display:grid;place-items:center;background:conic-gradient(var(--gold) calc(var(--p)*1%),#ffffff30 0)}
+.ring span{width:106px;height:106px;border-radius:50%;background:#35248f;display:grid;place-content:center;font-size:26px}
+.tile{margin:0;padding:18px 10px;text-align:center}.tile i{display:block;font-size:34px;font-style:normal}
+.row{display:flex;align-items:center;gap:10px;background:var(--card);border-radius:18px;padding:8px 12px;margin:8px 0;text-align:start}.row .he{font-size:28px;margin-inline-start:auto}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;justify-content:center;background:var(--card);padding:6px 4px calc(6px + env(safe-area-inset-bottom));box-shadow:0 -6px 24px -12px #0006;z-index:2}
+nav button{flex:1;max-width:130px;border:0;margin:0;padding:6px 0;font-size:12px;background:none}nav button i{display:block;font-size:22px;font-style:normal}nav .on{background:color-mix(in srgb,var(--blue) 16%,transparent)}
+@keyframes in{from{opacity:.2;transform:translateY(8px)}}@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style></head><body><header><b>עִבְרִית</b><select id="lesson" aria-label="Урок"></select><label><input type="checkbox" id="nik" checked> огласовки</label></header>
+<div id="stats"></div><main id="box"></main>
+<nav><button data-m="home"><i>🏠</i>Сегодня</button><button data-m="hub"><i>🎮</i>Тренировки</button><button data-m="gram"><i>📐</i>Грамматика</button><button data-m="dict"><i>📖</i>Словарь</button><button data-m="more"><i>➕</i>Ещё</button></nav>
+<script>
+const $=s=>document.querySelector(s), box=$('#box');
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const bare=s=>s.replace(/[\u0591-\u05C7]/g,'');
+const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{box.textContent='Браузер не даёт сохранить данные'}}};
+let P=store.get('progress',{}), words=store.get('words',[]), mode='cards', cur;
+const DAYS=[0,1,2,4,9,21], key=w=>bare(w.he)+'|'+w.ru;
+const show=w=>$('#nik').checked?w.he:(w.plain||bare(w.he));
+const both=w=>`<div class="he">${esc(w.he)}</div><div class="he">${esc(w.plain||bare(w.he))}</div><p>[${esc(w.tr)}]<br><b>${esc(w.ru)}</b></p><p dir="rtl" class="he" style="font-size:26px">${esc(w.ex)}</p><p>${esc(w.ex_tr)}<br>${esc(w.ex_ru)}</p>`;
+const shuffle=a=>a.map(x=>[Math.random(),x]).sort((a,b)=>a[0]-b[0]).map(x=>x[1]);
+function say(t){const u=new SpeechSynthesisUtterance(t);u.lang='he-IL';u.rate=.8;const v=speechSynthesis.getVoices().find(v=>/^(he|iw)/i.test(v.lang));if(v)u.voice=v;speechSynthesis.cancel();speechSynthesis.speak(u)}
+function mark(w,good){const p=P[key(w)]||{box:0,err:0,ok:0};p.box=good?Math.min(p.box+1,5):1;good?p.ok++:p.err++;p.due=Date.now()+(good?DAYS[p.box]*864e5:0);P[key(w)]=p;store.set('progress',P);stats()}
+const pool=()=>{const l=$('#lesson').value;return words.filter(w=>l=='all'||(l=='weak'?P[key(w)]?.err&&P[key(w)].box<4:w.lesson==l))};
+function stats(){const v=Object.values(P),known=words.filter(w=>P[key(w)]?.box>=4).length,due=words.filter(w=>P[key(w)]?.due<=Date.now()).length,ok=v.reduce((s,p)=>s+p.ok,0),all=ok+v.reduce((s,p)=>s+p.err,0);
+$('#stats').innerHTML=`<progress value="${known}" max="${words.length||1}" style="width:100%"></progress>Выучено ${known} из ${words.length}. Повторить: ${due}. Верных ответов: ${all?Math.round(ok/all*100):0}%`}
+// сначала просроченные, потом новые, потом остальные
+function pick(list){const rank=w=>{const p=P[key(w)];return !p?1:p.due<=Date.now()?0:2+p.box};const s=shuffle(list).sort((a,b)=>rank(a)-rank(b));return s.find(w=>w!==cur)||s[0]}
+function render(){
+ if(mode=='add')return add();
+ if(mode=='backup')return backup();
+ if(mode=='ai')return ai();
+ let list=pool(); if(mode=='build')list=list.filter(w=>w.ex&&w.ex.trim().split(/\s+/).length>1);
+ if(!list.length){box.textContent='Здесь пока нет слов. Выберите другой урок или нажмите «Добавить урок».';return}
+ cur=pick(list);({cards,quiz,listen:quiz,build})[mode]();
+}
+function next(){const b=document.createElement('button');b.textContent='Дальше';b.onclick=render;box.append(b)}
+function cards(){
+ box.innerHTML=`<div class="he">${esc(show(cur))}</div><button id="s">Озвучить</button><button id="f">Перевернуть</button>`;
+ $('#s').onclick=()=>say(cur.he);
+ $('#f').onclick=()=>{box.innerHTML=both(cur)+'<button id="s">Озвучить пример</button><br><button id="n">Не знаю</button><button id="y">Знаю</button>';
+  $('#s').onclick=()=>say(cur.ex||cur.he);$('#n').onclick=()=>{mark(cur,false);render()};$('#y').onclick=()=>{mark(cur,true);render()}}
+}
+function quiz(){
+ const listen=mode=='listen', rev=!listen&&Math.random()<.5, val=w=>rev?show(w):w.ru;
+ const opts=shuffle([val(cur),...shuffle([...new Set(words.map(val))].filter(x=>x!==val(cur))).slice(0,3)]);
+ box.innerHTML=listen?'<button id="s">Послушать ещё раз</button>':`<div class="${rev?'':'he'}">${esc(rev?cur.ru:show(cur))}</div>`;
+ if(listen){$('#s').onclick=()=>say(cur.he);say(cur.he)}
+ let answered=false;
+ opts.forEach(o=>{const b=document.createElement('button');b.className='opt'+(rev?' he':'');b.textContent=o;box.append(b);
+  b.onclick=()=>{if(answered)return;answered=true;const good=o===val(cur);mark(cur,good);b.classList.add(good?'ok':'no');
+   box.insertAdjacentHTML('beforeend',both(cur));next()}})
+}
+function build(){
+ const target=show({he:cur.ex}).trim().split(/\s+/);let got=[];
+ box.innerHTML=`<p>${esc(cur.ex_ru)}</p><div class="he" id="out"></div><div dir="rtl" id="bank"></div><button id="r">Сбросить</button>`;
+ $('#r').onclick=build;
+ shuffle(target).forEach(t=>{const b=document.createElement('button');b.textContent=t;b.className='he';$('#bank').append(b);
+  b.onclick=()=>{got.push(t);b.remove();$('#out').textContent=got.join(' ');
+   if(got.length==target.length){const good=got.join(' ')==target.join(' ');mark(cur,good);box.innerHTML=`<h3>${good?'Верно':'Правильный порядок:'}</h3>`+both(cur);say(cur.ex);next()}}})
+}
+const area=(id,ph)=>`<textarea id="${id}" rows="6" style="width:95%" dir="auto" placeholder="${ph}"></textarea>`;
+async function copy(t){try{await navigator.clipboard.writeText(t);$('#msg').textContent='Скопировано. Вставьте в чат или заметки.'}catch{$('#msg').innerHTML=area('c','');$('#c').value=t;$('#c').select()}}
+const PROMPT=n=>`Вот материалы урока ${n} моего курса иврита (прикрепляю файлы). Выпиши все новые слова и выражения и ответь только JSON-массивом без пояснений. Поля: he (с огласовками), plain (без огласовок), tr (транскрипция русскими буквами, ударный слог ЗАГЛАВНЫМИ), ru, ex (простое предложение на иврите с огласовками), ex_tr, ex_ru.`;
+function add(){
+ box.innerHTML=`<p>1. Укажите номер урока и скопируйте запрос.<br>2. Отправьте его в чат с Claude вместе с файлами урока.<br>3. Вставьте ответ сюда.</p><input id="num" type="number" min="1" placeholder="Урок №"><button id="cp">Скопировать запрос</button>${area('j','Ответ из чата')}<button id="ok">Добавить слова</button><p id="msg"></p>`;
+ $('#cp').onclick=()=>$('#num').value?copy(PROMPT($('#num').value)):$('#msg').textContent='Сначала укажите номер урока.';
+ $('#ok').onclick=()=>{try{const n=+$('#num').value,t=$('#j').value;if(!n)throw 0;
+  const got=JSON.parse(t.slice(t.indexOf('['),t.lastIndexOf(']')+1)).filter(w=>w.he&&w.ru).map(w=>({...w,he:String(w.he),ru:String(w.ru),lesson:n}));if(!got.length)throw 0;
+  const m=new Map(words.map(w=>[key(w),w]));got.forEach(w=>m.set(key(w),w));words=[...m.values()];store.set('words',words);load();$('#msg').textContent='Добавлено слов: '+got.length}
+  catch{$('#msg').textContent='Не получилось. Нужен номер урока и весь ответ из чата, от [ до ].'}}
+}
+function backup(){
+ box.innerHTML=`<p>Копия содержит слова и прогресс. Сохраняйте её в заметки или переносите на другое устройство.</p><button id="cp">Скопировать копию</button>${area('j','Сюда вставьте сохранённую копию')}<button id="ok">Восстановить</button><p id="msg"></p>`;
+ $('#cp').onclick=()=>copy(JSON.stringify({words,P,T}));
+ $('#ok').onclick=()=>{try{const d=JSON.parse($('#j').value);if(!Array.isArray(d.words)||!d.P)throw 0;words=d.words;P=d.P;if(d.T){T=d.T;store.set('grammar',T)}store.set('words',words);store.set('progress',P);load();$('#msg').textContent='Восстановлено.'}catch{$('#msg').textContent='Это не копия тренажёра.'}}
+}
+function ai(){
+ const weak=words.filter(w=>P[key(w)]?.err).sort((a,b)=>P[key(b)].err-P[key(a)].err).slice(0,8);
+ const base=(weak.length?weak:shuffle(pool()).slice(0,8)).map(w=>w.he).join(', ');
+ box.innerHTML=`<p>Скопируйте запрос и вставьте в чат с Claude.</p><button id="d">Диалог с трудными словами</button><button id="g">Разбор грамматики</button><p id="msg"></p>`;
+ const go=t=>base?copy(t+' Я начинающий, объясняй по-русски, иврит с огласовками и транскрипцией. Слова: '+base):$('#msg').textContent='Сначала добавьте урок.';
+ $('#d').onclick=()=>go('Разыграй со мной короткий диалог, по одной реплике.');
+ $('#g').onclick=()=>go('Разбери грамматику и дай два упражнения.');
+}
+function load(){
+ const sel=$('#lesson').value||'all';
+ $('#lesson').innerHTML='<option value="all">Все уроки</option><option value="weak">Мои ошибки</option>'+[...new Set(words.map(w=>w.lesson))].sort((a,b)=>b-a).map(n=>`<option value="${+n}">${+n?'урок '+(+n):'разминка'}</option>`).join('');
+ $('#lesson').value=sel;stats();
+}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-m]');if(b){mode=b.dataset.m;render();scrollTo(0,0)}});
+$('#lesson').onchange=$('#nik').onchange=render;
+
+if(!words.length)words=[['שָׁלוֹם','шалОм','привет, мир','שָׁלוֹם, דָּנָה','шалОм, дАна','Привет, Дана'],['תּוֹדָה','тодА','спасибо','תּוֹדָה רַבָּה','тодА рабА','Большое спасибо'],['בַּיִת','бАйит','дом','זֶה בַּיִת','зэ бАйит','Это дом'],['מַיִם','мАйим','вода','יֵשׁ מַיִם','еш мАйим','Есть вода'],['סֵפֶר','сЭфер','книга','זֶה סֵפֶר','зэ сЭфер','Это книга'],['עִיר','ир','город','זֹאת עִיר','зот ир','Это город']].map(([he,tr,ru,ex,ex_tr,ex_ru])=>({he,tr,ru,ex,ex_tr,ex_ru,lesson:0}));
+let G=store.get('game',{xp:0,streak:0,day:'',today:0}), left=0, right=0, combo=0;
+const day=(d=0)=>new Date(Date.now()-d*864e5).toDateString();
+const baseMark=mark, baseRender=render;
+function party(t){for(let i=0;i<14;i++){const e=document.createElement('span');e.textContent=t;e.style.cssText=`position:fixed;left:${Math.random()*95}vw;top:-30px;font-size:24px;pointer-events:none`;document.body.append(e);e.animate([{transform:'none'},{transform:`translateY(105vh) rotate(${Math.random()*600}deg)`}],900+Math.random()*900).onfinish=()=>e.remove()}}
+mark=(w,good)=>{baseMark(w,good);
+ if(G.day!==day()){G.streak=G.day===day(1)?G.streak+1:1;G.day=day();G.today=0}
+ combo=good?combo+1:0;G.today++;if(good){G.xp+=10+Math.min(combo,5);right++;if(combo%5==0)party('⭐')}store.set('game',G)};
+function home(){
+ const due=pool().filter(w=>P[key(w)]?.due<=Date.now()).length, today=G.day===day()?G.today:0, alive=[day(),day(1)].includes(G.day);
+ box.innerHTML=`<div class="he">שָׁלוֹם</div><h2>Уровень ${1+Math.floor(G.xp/200)}</h2><progress value="${G.xp%200}" max="200"></progress><p>🔥 Дней подряд: ${alive?G.streak:0}<br>⭐ Очки: ${G.xp}<br>🎯 Цель дня: ${Math.min(today,20)} из 20<br>🔁 Пора повторить: ${due}</p><button class="go" id="study">1. Учить слова</button><button class="go" id="start">2. Повторить всё вперемешку</button>`;
+ $('#study').onclick=()=>{mode='learn';render()};
+ $('#start').onclick=()=>{left=15;right=0;combo=0;mode='session';render()}
+}
+function match(){
+ const set=shuffle(pool()).filter((w,i,a)=>a.findIndex(x=>x.ru===w.ru)===i).slice(0,5);
+ if(set.length<2){box.textContent='Для этой игры нужно хотя бы два слова.';return}
+ let first=null, done=0, t=Date.now(); const missed=new Set();
+ box.innerHTML='<p>Соедините слово с переводом</p><div class="grid"></div>';
+ const cells=[shuffle(set),shuffle(set)];
+ set.forEach((_,i)=>[0,1].forEach(side=>{const w=cells[side][i],b=document.createElement('button');b.textContent=side?w.ru:show(w);if(!side){b.className='he'}
+  box.lastChild.append(b);b.onclick=()=>{
+   if(!side)say(w.he);
+   if(!first||first.side===side){first?.b.classList.remove('sel');first={w,b,side};b.classList.add('sel');return}
+   if(first.w===w){[b,first.b].forEach(x=>{x.disabled=true;x.classList.remove('sel');x.classList.add('ok')});mark(w,!missed.has(w));
+    if(++done==set.length){party('🎉');box.insertAdjacentHTML('beforeend',`<h3>Готово за ${Math.round((Date.now()-t)/1000)} с</h3>`);next()}}
+   else{missed.add(first.w);missed.add(w);first.b.classList.remove('sel');b.animate([{transform:'translateX(-8px)'},{transform:'translateX(8px)'},{transform:'none'}],250)}
+   first=null}}))
+}
+function type(){
+ const clean=t=>bare(t).replace(/[^א-ת ]/g,'').trim();
+ box.innerHTML=`<p>Напишите на иврите</p><h2>${esc(cur.ru)}</h2><input id="t" class="he" style="width:100%" autocomplete="off"><div dir="rtl">${[...'אבגדהוזחטיכךלמםנןסעפףצץקרשת'].map(c=>`<button class="he k">${c}</button>`).join('')}<button class="k">␣</button><button id="del">⌫</button></div><button class="go" id="check">Проверить</button>`;
+ const i=$('#t');
+ box.querySelectorAll('.k').forEach(b=>b.onclick=()=>i.value+=b.textContent=='␣'?' ':b.textContent);
+ $('#del').onclick=()=>i.value=i.value.slice(0,-1);
+ $('#check').onclick=()=>{const good=[cur.he,cur.plain||cur.he].some(x=>clean(x)===clean(i.value));mark(cur,good);say(cur.he);box.innerHTML=`<h3>${good?'Верно!':'Правильно так:'}</h3>`+both(cur);next()}
+}
+function learn(){
+ const all=pool(), fresh=all.filter(w=>!P[key(w)]), set=(fresh.length?fresh:shuffle(all)).slice(0,5);
+ if(!set.length){box.textContent='Здесь пока нет слов. Нажмите «Добавить урок».';return}
+ let i=0;
+ const intro=()=>{const w=set[i];
+  box.innerHTML=`<p>Знакомство: слово ${i+1} из ${set.length}. Прочитайте и повторите вслух.</p>${both(w)}<button id="w">🔊 Слово</button><button id="e">🔊 Пример</button><button class="go" id="n">${i+1<set.length?'Следующее слово':'Проверить себя'}</button>`;
+  $('#w').onclick=()=>say(w.he);$('#e').onclick=()=>say(w.ex||w.he);$('#n').onclick=()=>{++i<set.length?intro():check(shuffle(set))};say(w.he)};
+ const check=queue=>{
+  if(!queue.length){party('🎉');box.innerHTML='<h2>Эти слова пройдены</h2><button class="go" id="m">Учить следующие</button>';$('#m').onclick=learn;return}
+  const w=queue[0], opts=shuffle([w.ru,...shuffle([...new Set(words.map(x=>x.ru))].filter(x=>x!==w.ru)).slice(0,3)]);
+  box.innerHTML=`<p>Что значит это слово?</p><div class="he">${esc(show(w))}</div>`;
+  let done=false;
+  opts.forEach(o=>{const b=document.createElement('button');b.className='opt';b.textContent=o;box.append(b);
+   b.onclick=()=>{if(done)return;done=true;const good=o===w.ru;mark(w,good);b.classList.add(good?'ok':'no');
+    box.insertAdjacentHTML('beforeend',good?'<p>Верно!</p>':`<p>Правильно: <b>${esc(w.ru)}</b> [${esc(w.tr)}]. Спрошу ещё раз.</p>`);
+    const n=document.createElement('button');n.textContent='Дальше';n.onclick=()=>check(good?queue.slice(1):[...queue.slice(1),w]);box.append(n)}})};
+ intro();
+}
+let T=store.get('grammar',[{title:'Определённый артикль ה',text:'Артикль «ха» пишется слитно со словом: בַּיִת (дом), הַבַּיִת (этот самый дом). Перед ע обычно звучит «ха» с огласовкой камац: הָעִיר. Прилагательное при таком слове тоже получает артикль: הַבַּיִת הַגָּדוֹל (большой дом).',q:[{q:'Как сказать «(эта) книга»?',o:['הַסֵּפֶר','סֵפֶר','סֵפֶר הַ'],a:0},{q:'Как сказать «большой дом» (определённый)?',o:['הַבַּיִת הַגָּדוֹל','הַבַּיִת גָּדוֹל','בַּיִת הַגָּדוֹל'],a:0},{q:'Как сказать «(этот) город»?',o:['הָעִיר','עִיר','עִיר הָ'],a:0}]}]);
+const GP='Прикрепляю материалы урока иврита. Объясни по-русски главную грамматическую тему для начинающего и составь 8 упражнений. Ответь только JSON без пояснений: {"title":"","text":"объяснение с примерами, огласовками и транскрипцией","q":[{"q":"вопрос","o":["вариант","вариант","вариант"],"a":0}]}, где a — номер верного варианта с нуля.';
+function gram(){
+ box.innerHTML='<h2>Грамматика</h2>'+T.map((t,i)=>`<button class="opt" data-t="${i}">${esc(t.title)}${t.best!=null?` (лучший результат ${+t.best} из ${t.q.length})`:''}</button>`).join('')+`<p>Новая тема: скопируйте запрос, отправьте в чат с файлом урока и вставьте ответ.</p><button id="cp">Скопировать запрос</button>${area('j','Ответ из чата')}<button id="ok">Добавить тему</button><p id="msg"></p>`;
+ box.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>topic(T[b.dataset.t]));
+ $('#cp').onclick=()=>copy(GP);
+ $('#ok').onclick=()=>{try{const v=$('#j').value,t=JSON.parse(v.slice(v.indexOf('{'),v.lastIndexOf('}')+1));if(!t.title||!t.q.every(x=>x.o[x.a]!=null))throw 0;delete t.best;T.push(t);store.set('grammar',T);gram()}catch{$('#msg').textContent='Не получилось. Вставьте весь ответ из чата, от { до }.'}}
+}
+function topic(t){
+ let i=0,score=0;
+ const ex=()=>{const x=t.q[i];
+  if(!x){t.best=Math.max(t.best||0,score);store.set('grammar',T);box.innerHTML=`<h2>${score} из ${t.q.length}</h2><button id="r">Ещё раз прочитать тему</button><button id="l">Все темы</button>`;$('#r').onclick=()=>topic(t);$('#l').onclick=gram;return}
+  box.innerHTML=`<p>Упражнение ${i+1} из ${t.q.length}</p><h3 dir="auto">${esc(x.q)}</h3>`;let done=false;
+  shuffle(x.o).forEach(o=>{const b=document.createElement('button');b.className='opt';b.dir='auto';b.textContent=o;box.append(b);
+   b.onclick=()=>{if(done)return;done=true;const good=o===x.o[x.a];if(good)score++;b.classList.add(good?'ok':'no');
+    if(!good)box.insertAdjacentHTML('beforeend',`<p dir="auto">Правильно: ${esc(x.o[x.a])}</p>`);
+    const n=document.createElement('button');n.textContent='Дальше';n.onclick=()=>{i++;ex()};box.append(n)}})};
+ box.innerHTML=`<h2 dir="auto">${esc(t.title)}</h2><p dir="auto" style="white-space:pre-wrap;text-align:left;font-size:18px">${esc(t.text)}</p><button class="go" id="x">К упражнениям</button>`;
+ $('#x').onclick=ex;
+}
+render=()=>{
+ if(mode=='gram')return gram();
+ if(mode=='learn')return learn();
+ if(mode=='home')return home();
+ if(mode=='match')return match();
+ if(mode=='type'){if(!pool().length){box.textContent='В этом разделе пока нет слов.';return}cur=pick(pool());return type()}
+ if(mode!='session')return baseRender();
+ if(!left){party('🎉');box.innerHTML=`<h2>Тренировка окончена</h2><p>Верных ответов: ${right} из 15</p><button class="go" id="h">На главную</button>`;$('#h').onclick=()=>{mode='home';render()};return}
+ if(!pool().length){box.textContent='В этом разделе пока нет слов.';return}
+ left--;
+ const m=['cards','quiz','listen','type','build'][Math.floor(Math.random()*(pool().some(w=>w.ex?.trim().includes(' '))?5:4))];
+ mode=m;m=='type'?render():baseRender();mode='session';
+};
+$('#lesson').onchange=$('#nik').onchange=()=>render();
+const tile=(m,i,t)=>`<button class="tile" data-m="${m}"><i>${i}</i>${t}</button>`;
+home=()=>{
+ const today=G.day===day()?G.today:0, due=words.filter(w=>P[key(w)]?.due<=Date.now()).length;
+ const path=[...new Set(words.map(w=>w.lesson))].sort((a,b)=>b-a).map(n=>{const l=words.filter(w=>w.lesson===n),k=l.filter(w=>P[key(w)]?.box>=4).length;return `<button class="row" style="width:100%" data-l="${+n}"><span>${k==l.length?'✅':'📚'}</span>${+n?'Урок '+(+n):'Разминка'}<span style="margin-inline-start:auto">${k} из ${l.length}</span></button>`}).join('');
+ box.innerHTML=`<div class="hero"><div class="ring" style="--p:${Math.min(today*5,100)}"><span>${Math.min(today,20)}/20</span></div><p>🔥 ${[day(),day(1)].includes(G.day)?G.streak:0} дн. подряд<br>⭐ ${G.xp} очков, уровень ${1+Math.floor(G.xp/200)}<br>🔁 Ждут повторения: ${due}</p><button id="start" style="width:100%;color:#12163a;background:#ffbf3c">Начать тренировку</button></div><h3>Мои уроки</h3>${path}`;
+ $('#start').onclick=()=>{left=15;right=0;combo=0;mode='session';render()};
+ box.querySelectorAll('[data-l]').forEach(b=>b.onclick=()=>{$('#lesson').value=b.dataset.l;mode='learn';render();scrollTo(0,0)});
+};
+function dict(){
+ box.innerHTML='<input id="find" placeholder="Поиск по-русски или на иврите" style="width:100%"><div id="list"></div>';
+ const draw=()=>{const f=bare($('#find').value.toLowerCase()), l=pool().filter(w=>(bare(w.he)+' '+(w.plain||'')+' '+w.ru).toLowerCase().includes(f));
+  $('#list').innerHTML=l.map((w,i)=>`<div class="row"><button data-i="${i}" aria-label="Озвучить">🔊</button><div>${esc(w.ru)}<br><small>${esc(w.tr)}</small></div><div class="he">${esc(show(w))}</div></div>`).join('')||'<p>Ничего не найдено.</p>';
+  $('#list').querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>say(l[b.dataset.i].he))};
+ $('#find').oninput=draw;draw();
+}
+const inner=render;
+render=()=>{
+ const tab={session:'home',home:'home',gram:'gram',dict:'dict',more:'more',add:'more',backup:'more'}[mode]||'hub';
+ document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.m===tab));
+ box.classList.toggle('flat',['home','hub','dict','more'].includes(mode));
+ if(mode=='hub')box.innerHTML='<h2>Тренировки</h2><div class="grid">'+tile('learn','🌱','Учить новые')+tile('cards','🃏','Карточки')+tile('quiz','✅','Тест')+tile('listen','🎧','На слух')+tile('type','⌨️','Напиши')+tile('build','🧩','Собери фразу')+tile('match','⚡','Пары')+tile('ai','💬','Диалог')+'</div>';
+ else if(mode=='more')box.innerHTML='<div class="grid">'+tile('add','➕','Добавить урок')+tile('backup','💾','Копия и синхронизация')+'</div><p><a href="https://ivrituroki.ru/yehida1" target="_blank" rel="noopener">Страница курса</a></p>';
+ else if(mode=='dict')dict();
+ else inner();
+};
+const localSet=store.set;
+let timer, busy=false, note='';
+async function api(path,opt={}){const r=await fetch('https://api.github.com'+path,{...opt,cache:'no-store',headers:{Authorization:'Bearer '+store.get('token',''),Accept:'application/vnd.github+json'}});if(!r.ok)throw Error('GitHub ответил '+r.status);return r.json()}
+async function sync(){
+ if(!store.get('token','')||busy)return; busy=true;
+ try{
+  let id=store.get('gist','')||(await api('/gists?per_page=100')).find(g=>g.files['ivrit.json'])?.id;
+  if(id){const f=(await api('/gists/'+id)).files['ivrit.json'];const d=JSON.parse(f.truncated?await(await fetch(f.raw_url)).text():f.content);
+   words=[...new Map([...d.words,...words].map(w=>[key(w),w])).values()];
+   const n=p=>p?p.ok+p.err:-1;for(const k in d.P)if(n(d.P[k])>n(P[k]))P[k]=d.P[k];
+   for(const t of d.T){const m=T.find(x=>x.title===t.title);if(!m)T.push(t);else if(t.best>(m.best??-1))m.best=t.best}
+   if(d.G.xp>G.xp)G=d.G}
+  const body=JSON.stringify({description:'Мой иврит: прогресс',public:false,files:{'ivrit.json':{content:JSON.stringify({words,P,T,G})}}});
+  id=(await api(id?'/gists/'+id:'/gists',{method:id?'PATCH':'POST',body})).id;
+  localSet('gist',id);localSet('words',words);localSet('progress',P);localSet('grammar',T);localSet('game',G);
+  note='Синхронизировано в '+new Date().toLocaleTimeString('ru');load();if(mode=='home')render();
+ }catch(e){note='Синхронизация не удалась: '+e.message}
+ busy=false;if($('#sync'))$('#sync').textContent=note;
+}
+store.set=(k,v)=>{localSet(k,v);if(['words','progress','grammar','game'].includes(k)){clearTimeout(timer);timer=setTimeout(sync,4000)}};
+const baseBackup=backup;
+backup=()=>{baseBackup();box.insertAdjacentHTML('beforeend',`<h3>Синхронизация ПК и телефона</h3><input id="tok" type="password" placeholder="Токен GitHub" style="width:100%"><button class="go" id="on">Включить и синхронизировать</button><p id="sync">${esc(note||(store.get('token','')?'Включена.':'Выключена.'))}</p>`);
+ $('#on').onclick=()=>{const t=$('#tok').value.trim();if(t)localSet('token',t);$('#sync').textContent='Синхронизирую…';sync()}};
+document.addEventListener('visibilitychange',sync);
+load();mode='home';render();sync();
+</script></body></html>
