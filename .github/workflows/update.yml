@@ -1,0 +1,40 @@
+name: update
+on:
+  workflow_dispatch:
+  push:
+  schedule:
+    - cron: "0 12 * * 1,3"   # пн и ср, 12:00 UTC
+    - cron: "0 18 * * 1,3"   # повторная проверка, если преподаватель выложил позже
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency: update
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install requests beautifulsoup4 python-pptx
+      - name: Забрать материалы
+        if: github.event_name != 'push'
+        run: python sync.py
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      - name: Сохранить data.json
+        run: |
+          [ -f data.json ] || exit 0
+          git config user.name bot
+          git config user.email bot@users.noreply.github.com
+          git add data.json
+          git diff --cached --quiet || (git commit -m "новые уроки" && git push)
+      - run: mkdir site && cp index.html site/ && (cp data.json site/ || true)
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - uses: actions/deploy-pages@v4
