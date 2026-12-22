@@ -224,26 +224,34 @@ render=()=>{
 };
 const localSet=store.set;
 let timer, busy=false, note='';
-async function api(path,opt={}){const r=await fetch('https://api.github.com'+path,{...opt,cache:'no-store',headers:{Authorization:'Bearer '+store.get('token',''),Accept:'application/vnd.github+json'}});if(!r.ok)throw Error('GitHub ответил '+r.status);return r.json()}
+const owner=location.hostname.split('.')[0], repo=location.pathname.split('/')[1];
+async function api(path,opt={},soft){
+ const r=await fetch(`https://api.github.com/repos/${owner}/${repo}${path}`,{...opt,cache:'no-store',headers:{Authorization:'Bearer '+store.get('token',''),Accept:'application/vnd.github+json'}});
+ if(soft&&r.status==404)return null;if(!r.ok)throw Error('GitHub ответил '+r.status);return r.json()}
+const enc=t=>{let b='';new TextEncoder().encode(t).forEach(c=>b+=String.fromCharCode(c));return btoa(b)};
+const dec=t=>new TextDecoder().decode(Uint8Array.from(atob(t.replace(/\s/g,'')),c=>c.charCodeAt(0)));
 async function sync(){
  if(!store.get('token','')||busy)return; busy=true;
  try{
-  let id=store.get('gist','')||(await api('/gists?per_page=100')).find(g=>g.files['ivrit.json'])?.id;
-  if(id){const f=(await api('/gists/'+id)).files['ivrit.json'];const d=JSON.parse(f.truncated?await(await fetch(f.raw_url)).text():f.content);
+  if(!location.hostname.endsWith('.github.io'))throw Error('работает только на сайте GitHub Pages');
+  if(!await api('/git/ref/heads/data',{},true)){const main=await api('/git/ref/heads/'+(await api('')).default_branch);
+   await api('/git/refs',{method:'POST',body:JSON.stringify({ref:'refs/heads/data',sha:main.object.sha})})}
+  const file=await api('/contents/progress.json?ref=data',{},true);
+  if(file){const d=JSON.parse(dec(file.content||(await api('/git/blobs/'+file.sha)).content));
    words=[...new Map([...d.words,...words].map(w=>[key(w),w])).values()];
    const n=p=>p?p.ok+p.err:-1;for(const k in d.P)if(n(d.P[k])>n(P[k]))P[k]=d.P[k];
    for(const t of d.T){const m=T.find(x=>x.title===t.title);if(!m)T.push(t);else if(t.best>(m.best??-1))m.best=t.best}
    if(d.G.xp>G.xp)G=d.G}
-  const body=JSON.stringify({description:'Мой иврит: прогресс',public:false,files:{'ivrit.json':{content:JSON.stringify({words,P,T,G})}}});
-  id=(await api(id?'/gists/'+id:'/gists',{method:id?'PATCH':'POST',body})).id;
-  localSet('gist',id);localSet('words',words);localSet('progress',P);localSet('grammar',T);localSet('game',G);
+  const text=JSON.stringify({words,P,T,G});
+  if(!file||dec(file.content||'')!==text)await api('/contents/progress.json',{method:'PUT',body:JSON.stringify({message:'прогресс',branch:'data',sha:file?.sha,content:enc(text)})});
+  localSet('words',words);localSet('progress',P);localSet('grammar',T);localSet('game',G);
   note='Синхронизировано в '+new Date().toLocaleTimeString('ru');load();if(mode=='home')render();
  }catch(e){note='Синхронизация не удалась: '+e.message}
  busy=false;if($('#sync'))$('#sync').textContent=note;
 }
 store.set=(k,v)=>{localSet(k,v);if(['words','progress','grammar','game'].includes(k)){clearTimeout(timer);timer=setTimeout(sync,4000)}};
 const baseBackup=backup;
-backup=()=>{baseBackup();box.insertAdjacentHTML('beforeend',`<h3>Синхронизация ПК и телефона</h3><input id="tok" type="password" placeholder="Токен GitHub" style="width:100%"><button class="go" id="on">Включить и синхронизировать</button><p id="sync">${esc(note||(store.get('token','')?'Включена.':'Выключена.'))}</p>`);
+backup=()=>{baseBackup();box.insertAdjacentHTML('beforeend',`<h3>Синхронизация ПК и телефона</h3><input id="tok" type="password" placeholder="Токен GitHub для этого репозитория" style="width:100%"><button class="go" id="on">Включить и синхронизировать</button><p id="sync">${esc(note||(store.get('token','')?'Включена.':'Выключена.'))}</p>`);
  $('#on').onclick=()=>{const t=$('#tok').value.trim();if(t)localSet('token',t);$('#sync').textContent='Синхронизирую…';sync()}};
 document.addEventListener('visibilitychange',sync);
 load();mode='home';render();sync();
