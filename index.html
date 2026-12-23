@@ -12,7 +12,7 @@ button:hover,:focus-visible{border-color:var(--blue)}
 .main{background:var(--blue);color:var(--bg);font-weight:600}.link{border:0;background:none;color:var(--blue);width:auto;padding:4px 0}
 .he{font:700 48px/1.5 'Frank Ruhl Libre',serif;text-align:center;direction:rtl}
 .card{background:var(--card);border-radius:22px;padding:20px;text-align:center}
-.ok{background:#167a52;color:#fff}.no{background:#b72f55;color:#fff}
+.passed{border:2px solid #1f9d68;background:color-mix(in srgb,#1f9d68 14%,var(--card))}.ok{background:#167a52;color:#fff}.no{background:#b72f55;color:#fff}
 </style></head><body><main id="box">Загружаю уроки…</main>
 <script>
 const $=s=>document.querySelector(s), box=$('#box');
@@ -40,7 +40,7 @@ async function sync(){
   if(file){const d=JSON.parse(dec(file.content||(await api('/git/blobs/'+file.sha)).content));
    words=[...new Map([...d.words,...words].map(w=>[key(w),w])).values()];
    const n=p=>p?p.ok+p.err:-1;for(const k in d.P)if(n(d.P[k])>n(P[k]))P[k]=d.P[k];
-   for(const t of d.T){const m=T.find(x=>x.title===t.title);if(!m)T.push(t);else if(t.best>(m.best??-1))m.best=t.best}
+   for(const t of d.T){const m=T.find(x=>x.title===t.title);if(!m)T.push(t);else if((t.at||0)>(m.at||0))Object.assign(m,t)}
    const days={...d.G.days};for(const k in G.days||{})if(!days[k]||G.days[k][1]>days[k][1])days[k]=G.days[k];G={xp:Math.max(G.xp,d.G.xp),days}}
   const text=JSON.stringify({words,P,T,G});
   if(!file||dec(file.content||'')!==text)await api('/contents/progress.json',{method:'PUT',body:JSON.stringify({message:'прогресс',branch:'data',sha:file?.sha,content:enc(text)})});
@@ -50,6 +50,9 @@ async function sync(){
  busy=false;if($('#sync'))$('#sync').textContent=note;
 }
 store.set=(k,v)=>{localSet(k,v);if(['words','progress','grammar','game'].includes(k)){clearTimeout(timer);timer=setTimeout(sync,4000)}};
+const isDone=t=>T.some(x=>x.title===t&&!x.off);
+function setDone(title,on){let x=T.find(x=>x.title===title);if(!x)T.push(x={title});x.off=!on;x.at=Date.now();store.set('grammar',T)}
+const passed=l=>isDone('test:'+l.title)&&(l.grammar||[]).every(g=>isDone(g.title));
 function load(){const m=new Map(words.map(w=>[key(w),w]));D.lessons.forEach(l=>l.words.forEach(w=>m.set(key(w),{...w,lesson:l.n})));words=[...m.values()]}
 function btn(text,fn,cls=''){const b=document.createElement('button');b.textContent=text;b.className=cls;b.onclick=fn;box.append(b);return b}
 function screen(html){box.innerHTML=html;scrollTo(0,0)}
@@ -58,34 +61,36 @@ const due=()=>words.filter(w=>P[key(w)]?.due<=Date.now());
 function mark(w,good){track(key(w),good,w.he+' — '+w.ru)}
 function track(k,good,label){const p=P[k]||{box:0,err:0,ok:0};p.t=label;const day=new Date().toLocaleDateString('sv');G.days=G.days||{};const g=G.days[day]||[0,0];G.days[day]=[g[0]+(good?1:0),g[1]+1];G.xp++;store.set('game',G);p.box=good?Math.min(p.box+1,5):1;good?p.ok++:p.err++;p.due=Date.now()+(good?[0,1,2,4,9,21][p.box]*864e5:0);P[k]=p;store.set('progress',P)}
 function render(){
- mode='home';const d=due();screen('<h1>Наверстать иврит</h1>');
+ mode='home';const d=due();screen(`<h1>Наверстать иврит</h1><p>Пройдено уроков и тем: ${D.lessons.filter(passed).length} из ${D.lessons.length}</p>`);
  if(d.length)btn(`Повторить слова: ${d.length}`,()=>test(shuffle(d).slice(0,20),render),'main');
  btn('Тренажёр: всё пройденное',trainer,'main');
- D.lessons.forEach(l=>{const k=l.words.filter(w=>P[key(w)]?.ok).length;btn(`${l.n?`Урок ${l.n}. `:''}${l.title} (${k} из ${l.words.length})`,()=>lesson(l))});
+ D.lessons.forEach(l=>{const k=l.words.filter(w=>P[key(w)]?.ok).length;btn(`${passed(l)?'✅ ':''}${l.n?`Урок ${l.n}. `:''}${l.title} (${passed(l)?'пройден':k+' из '+l.words.length})`,()=>lesson(l),passed(l)?'passed':'')});
  btn('Мой прогресс',stats);btn('Синхронизация',backup,'link');
 }
 function lesson(l){
  mode='lesson';screen(`<h2>${l.n?`Урок ${+l.n}. `:''}${esc(l.title)}</h2>${l.checked?'':'<p>Черновик по теме урока, не из файлов преподавателя.</p>'}`);back();
- (l.grammar||[]).forEach(g=>btn('Грамматика: '+g.title+(T.find(t=>t.title===g.title)?' ✓':''),()=>grammar(l,g)));
- btn('Учить слова',()=>learn(l,0),'main');btn('Проверить себя',()=>test(shuffle(l.words),()=>lesson(l)));
+ (l.grammar||[]).forEach(g=>btn('Грамматика: '+g.title+(isDone(g.title)?' ✓':''),()=>grammar(l,g)));
+ box.insertAdjacentHTML('beforeend',`<p>${passed(l)?'✅ Урок пройден':'Чтобы урок засчитался: все темы грамматики и «Проверить себя».'}</p>`);
+ if(isDone('test:'+l.title)||(l.grammar||[]).some(g=>isDone(g.title)))btn('Перепройти урок',()=>{setDone('test:'+l.title,false);(l.grammar||[]).forEach(g=>setDone(g.title,false));lesson(l)},'link');
+ btn('Учить слова',()=>learn(l,0),'main');btn('Проверить себя',()=>test(shuffle(l.words),()=>lesson(l),()=>setDone('test:'+l.title,true)));
 }
 function learn(l,i){
  const w=l.words[i];screen(`<p>${i+1} из ${l.words.length}</p><div class="card"><div class="he">${esc(w.he)}</div><div class="he">${esc(w.plain||bare(w.he))}</div><p>[${esc(w.tr)}]<br><b>${esc(w.ru)}</b></p><p dir="rtl">${esc(w.ex)}</p></div>`);
  btn('Озвучить',()=>say(w.ex||w.he));
- btn(i+1<l.words.length?'Дальше':'Проверить себя',()=>i+1<l.words.length?learn(l,i+1):test(shuffle(l.words),()=>lesson(l)),'main');back(()=>lesson(l));say(w.he);
+ btn(i+1<l.words.length?'Дальше':'Проверить себя',()=>i+1<l.words.length?learn(l,i+1):test(shuffle(l.words),()=>lesson(l),()=>setDone('test:'+l.title,true)),'main');back(()=>lesson(l));say(w.he);
 }
-function test(queue,exit){
- mode='test';if(!queue.length){screen('<h2>Готово</h2>');btn('Продолжить',exit,'main');return}
+function test(queue,exit,done_){
+ mode='test';if(!queue.length){done_&&done_();screen('<h2>Готово</h2>');btn('Продолжить',exit,'main');return}
  const w=queue[0];screen(`<p>Осталось: ${queue.length}</p><div class="he">${esc(w.he)}</div>`);let done=false;
  shuffle([w.ru,...shuffle([...new Set(words.map(x=>x.ru))].filter(x=>x!==w.ru)).slice(0,3)]).forEach(o=>{const b=btn(o,()=>{
   if(done)return;done=true;const good=o===w.ru;mark(w,good);b.className=good?'ok':'no';
   box.insertAdjacentHTML('beforeend',`<p>${esc(w.he)} [${esc(w.tr)}]: <b>${esc(w.ru)}</b></p>`);
-  btn('Дальше',()=>test(good?queue.slice(1):[...queue.slice(1),w],exit),'main')})});
+  btn('Дальше',()=>test(good?queue.slice(1):[...queue.slice(1),w],exit,done_),'main')})});
  back(exit);
 }
 function grammar(l,g){
  mode='grammar';screen(`<h2>${esc(g.title)}</h2><p dir="ltr" style="white-space:pre-wrap;text-align:left">${esc(g.text)}</p>`);let i=0;
- const ex=()=>{const x=g.q[i];if(!x){if(!T.some(t=>t.title===g.title))T.push({title:g.title});store.set('grammar',T);return lesson(l)}
+ const ex=()=>{const x=g.q[i];if(!x){setDone(g.title,true);return lesson(l)}
   const [,main,hint='']=x.q.match(/^(.*?)\s*(\([^()]*[а-яё][^()]*\))?$/i)||[,x.q];let first=true;screen(`<h3 dir="auto">${esc(main)}</h3><p dir="ltr">${esc(hint)}</p>`);let done=false;
   shuffle(x.o).forEach(o=>{const b=btn(o,()=>{if(done)return;const good=o===x.o[x.a];if(first){first=false;track('g:'+x.q+x.o[x.a],good,g.title+': '+x.q)}b.className=good?'ok':'no';if(good){done=true;btn('Дальше',()=>{i++;ex()},'main')}})});back(()=>lesson(l))};
  btn('К упражнениям',ex,'main');back(()=>lesson(l));
