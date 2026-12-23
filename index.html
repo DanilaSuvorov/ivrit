@@ -59,11 +59,11 @@ function mark(w,good){const p=P[key(w)]||{box:0,err:0,ok:0};p.box=good?Math.min(
 function render(){
  mode='home';const d=due();screen('<h1>Наверстать иврит</h1>');
  if(d.length)btn(`Повторить слова: ${d.length}`,()=>test(shuffle(d).slice(0,20),render),'main');
- D.lessons.forEach(l=>{const k=l.words.filter(w=>P[key(w)]?.ok).length;btn(`Урок ${l.n}. ${l.title} (${k} из ${l.words.length})`,()=>lesson(l))});
+ D.lessons.forEach(l=>{const k=l.words.filter(w=>P[key(w)]?.ok).length;btn(`${l.n?`Урок ${l.n}. `:''}${l.title} (${k} из ${l.words.length})`,()=>lesson(l))});
  btn('Синхронизация',backup,'link');
 }
 function lesson(l){
- mode='lesson';screen(`<h2>Урок ${+l.n}. ${esc(l.title)}</h2>${l.checked?'':'<p>Черновик по теме урока, не из файлов преподавателя.</p>'}`);back();
+ mode='lesson';screen(`<h2>${l.n?`Урок ${+l.n}. `:''}${esc(l.title)}</h2>${l.checked?'':'<p>Черновик по теме урока, не из файлов преподавателя.</p>'}`);back();
  (l.grammar||[]).forEach(g=>btn('Грамматика: '+g.title+(T.find(t=>t.title===g.title)?' ✓':''),()=>grammar(l,g)));
  btn('Учить слова',()=>learn(l,0),'main');btn('Проверить себя',()=>test(shuffle(l.words),()=>lesson(l)));
 }
@@ -82,9 +82,9 @@ function test(queue,exit){
  back(exit);
 }
 function grammar(l,g){
- mode='grammar';screen(`<h2>${esc(g.title)}</h2><p dir="auto" style="white-space:pre-wrap">${esc(g.text)}</p>`);let i=0;
+ mode='grammar';screen(`<h2>${esc(g.title)}</h2><p dir="ltr" style="white-space:pre-wrap;text-align:left">${esc(g.text)}</p>`);let i=0;
  const ex=()=>{const x=g.q[i];if(!x){if(!T.some(t=>t.title===g.title))T.push({title:g.title});store.set('grammar',T);return lesson(l)}
-  screen(`<h3 dir="auto">${esc(x.q)}</h3>`);let done=false;
+  const [,main,hint='']=x.q.match(/^(.*?)\s*(\([^()]*[а-яё][^()]*\))?$/i)||[,x.q];screen(`<h3 dir="auto">${esc(main)}</h3><p dir="ltr">${esc(hint)}</p>`);let done=false;
   shuffle(x.o).forEach(o=>{const b=btn(o,()=>{if(done)return;const good=o===x.o[x.a];b.className=good?'ok':'no';if(good){done=true;btn('Дальше',()=>{i++;ex()},'main')}})});back(()=>lesson(l))};
  btn('К упражнениям',ex,'main');back(()=>lesson(l));
 }
