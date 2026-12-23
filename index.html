@@ -41,7 +41,7 @@ async function sync(){
    words=[...new Map([...d.words,...words].map(w=>[key(w),w])).values()];
    const n=p=>p?p.ok+p.err:-1;for(const k in d.P)if(n(d.P[k])>n(P[k]))P[k]=d.P[k];
    for(const t of d.T){const m=T.find(x=>x.title===t.title);if(!m)T.push(t);else if(t.best>(m.best??-1))m.best=t.best}
-   if(d.G.xp>G.xp)G=d.G}
+   const days={...d.G.days};for(const k in G.days||{})if(!days[k]||G.days[k][1]>days[k][1])days[k]=G.days[k];G={xp:Math.max(G.xp,d.G.xp),days}}
   const text=JSON.stringify({words,P,T,G});
   if(!file||dec(file.content||'')!==text)await api('/contents/progress.json',{method:'PUT',body:JSON.stringify({message:'прогресс',branch:'data',sha:file?.sha,content:enc(text)})});
   localSet('words',words);localSet('progress',P);localSet('grammar',T);localSet('game',G);
@@ -55,12 +55,14 @@ function btn(text,fn,cls=''){const b=document.createElement('button');b.textCont
 function screen(html){box.innerHTML=html;scrollTo(0,0)}
 const back=(fn=render)=>btn('← Назад',fn,'link');
 const due=()=>words.filter(w=>P[key(w)]?.due<=Date.now());
-function mark(w,good){const p=P[key(w)]||{box:0,err:0,ok:0};p.box=good?Math.min(p.box+1,5):1;good?p.ok++:p.err++;p.due=Date.now()+(good?[0,1,2,4,9,21][p.box]*864e5:0);P[key(w)]=p;store.set('progress',P)}
+function mark(w,good){track(key(w),good,w.he+' — '+w.ru)}
+function track(k,good,label){const p=P[k]||{box:0,err:0,ok:0};p.t=label;const day=new Date().toLocaleDateString('sv');G.days=G.days||{};const g=G.days[day]||[0,0];G.days[day]=[g[0]+(good?1:0),g[1]+1];G.xp++;store.set('game',G);p.box=good?Math.min(p.box+1,5):1;good?p.ok++:p.err++;p.due=Date.now()+(good?[0,1,2,4,9,21][p.box]*864e5:0);P[k]=p;store.set('progress',P)}
 function render(){
  mode='home';const d=due();screen('<h1>Наверстать иврит</h1>');
  if(d.length)btn(`Повторить слова: ${d.length}`,()=>test(shuffle(d).slice(0,20),render),'main');
+ btn('Тренажёр: всё пройденное',trainer,'main');
  D.lessons.forEach(l=>{const k=l.words.filter(w=>P[key(w)]?.ok).length;btn(`${l.n?`Урок ${l.n}. `:''}${l.title} (${k} из ${l.words.length})`,()=>lesson(l))});
- btn('Синхронизация',backup,'link');
+ btn('Мой прогресс',stats);btn('Синхронизация',backup,'link');
 }
 function lesson(l){
  mode='lesson';screen(`<h2>${l.n?`Урок ${+l.n}. `:''}${esc(l.title)}</h2>${l.checked?'':'<p>Черновик по теме урока, не из файлов преподавателя.</p>'}`);back();
@@ -84,13 +86,64 @@ function test(queue,exit){
 function grammar(l,g){
  mode='grammar';screen(`<h2>${esc(g.title)}</h2><p dir="ltr" style="white-space:pre-wrap;text-align:left">${esc(g.text)}</p>`);let i=0;
  const ex=()=>{const x=g.q[i];if(!x){if(!T.some(t=>t.title===g.title))T.push({title:g.title});store.set('grammar',T);return lesson(l)}
-  const [,main,hint='']=x.q.match(/^(.*?)\s*(\([^()]*[а-яё][^()]*\))?$/i)||[,x.q];screen(`<h3 dir="auto">${esc(main)}</h3><p dir="ltr">${esc(hint)}</p>`);let done=false;
-  shuffle(x.o).forEach(o=>{const b=btn(o,()=>{if(done)return;const good=o===x.o[x.a];b.className=good?'ok':'no';if(good){done=true;btn('Дальше',()=>{i++;ex()},'main')}})});back(()=>lesson(l))};
+  const [,main,hint='']=x.q.match(/^(.*?)\s*(\([^()]*[а-яё][^()]*\))?$/i)||[,x.q];let first=true;screen(`<h3 dir="auto">${esc(main)}</h3><p dir="ltr">${esc(hint)}</p>`);let done=false;
+  shuffle(x.o).forEach(o=>{const b=btn(o,()=>{if(done)return;const good=o===x.o[x.a];if(first){first=false;track('g:'+x.q+x.o[x.a],good,g.title+': '+x.q)}b.className=good?'ok':'no';if(good){done=true;btn('Дальше',()=>{i++;ex()},'main')}})});back(()=>lesson(l))};
  btn('К упражнениям',ex,'main');back(()=>lesson(l));
 }
 function backup(){
  mode='backup';screen(`<h2>Синхронизация</h2><input id="tok" type="password" placeholder="Токен GitHub для этого репозитория"><p id="sync">${esc(note||(store.get('token','')?'Включена.':'Выключена.'))}</p>`);
  btn('Синхронизировать',()=>{const t=$('#tok').value.trim();if(t)localSet('token',t);$('#sync').textContent='Синхронизирую…';sync()},'main');back();
+}
+const PRON=[['אֲנִי (мужчина)',0],['אַתָּה',0],['הוּא',0],['אֲנִי (женщина)',1],['אַתְּ',1],['הִיא',1],['אֲנַחְנוּ',2],['אַתֶּם',2],['הֵם',2],['אַתֶּן',3],['הֵן',3]];
+const HOURS=['אַחַת','שְׁתַּיִם','שָׁלוֹשׁ','אַרְבַּע','חָמֵשׁ','שֵׁשׁ','שֶׁבַע','שְׁמוֹנֶה','תֵּשַׁע','עֶשֶׂר','אַחַת עֶשְׂרֵה','שְׁתֵּים עֶשְׂרֵה'];
+const TO=['לְאַחַת','לִשְׁתַּיִם','לְשָׁלוֹשׁ','לְאַרְבַּע','לְחָמֵשׁ','לְשֵׁשׁ','לְשֶׁבַע','לִשְׁמוֹנֶה','לְתֵשַׁע','לְעֶשֶׂר','לְאַחַת עֶשְׂרֵה','לִשְׁתֵּים עֶשְׂרֵה'];
+const some=(right,all)=>shuffle([right,...shuffle([...new Set(all)].filter(x=>x!==right)).slice(0,3)]);
+const clock=(h,m)=>m==45?'רֶבַע '+TO[(h+1)%12]:HOURS[h]+['',' וָרֶבַע',' וָחֵצִי'][m/15];
+function items(){
+ const a=[];
+ words.forEach(w=>a.push({cat:'Слова',id:key(w),label:w.he+' — '+w.ru,word:w}));
+ D.lessons.forEach(l=>{
+  (l.sentences||[]).forEach(([ru,he])=>a.push({cat:'Предложения',id:'s:'+bare(he),label:ru,q:ru,build:he}));
+  (l.grammar||[]).forEach(g=>g.q.forEach(x=>a.push({cat:'Грамматика',id:'g:'+x.q+x.o[x.a],label:g.title+': '+x.q,q:x.q,right:x.o[x.a],opts:()=>shuffle(x.o)})));
+  if(l.title.startsWith('Глаголы'))l.words.forEach(w=>{const f=[w.he,...(w.ex||'').split(', ')];if(f.length==4)f.forEach((form,i)=>a.push({cat:'Глаголы',id:'v:'+bare(w.he)+i,label:w.ru+': '+form,q:()=>{const p=shuffle(PRON.filter(x=>x[1]==i))[0];return p[0]+' ___ ('+w.ru+')'},right:form,opts:()=>shuffle(f)}))});
+ });
+ [0,15,30,45].forEach(m=>{let h;a.push({cat:'Время',id:'t:'+m,label:'Время, минуты :'+String(m).padStart(2,'0'),q:()=>{h=Math.floor(Math.random()*12);return `Который час: ${h+1}:${String(m).padStart(2,'0')}`},right:()=>clock(h,m),opts:()=>some(clock(h,m),[0,15,30,45].flatMap(x=>[clock(h,x),clock((h+1)%12,x)]))})});
+ return a;
+}
+function trainer(){
+ mode='trainer';screen('<h2>Тренажёр</h2><p>20 заданий. Сначала то, что пора повторить, и новое.</p>');
+ ['Всё вместе','Слова','Глаголы','Грамматика','Предложения','Время'].forEach((c,i)=>btn(c,()=>{
+  const rank=x=>{const p=P[x.id];return !p?1:p.due<=Date.now()?0:2+p.box};
+  run(shuffle(items().filter(x=>!i||x.cat===c)).sort((a,b)=>rank(a)-rank(b)).slice(0,20),0,0,c)},i?'':'main'));back();
+}
+function run(q,n,right,name){
+ mode='test';const it=q[n];
+ if(!it){screen(`<h2>Готово: верных ответов ${right} из ${n}</h2>`);btn('Ещё раз',trainer,'main');back();return}
+ const w=it.word, prod=w&&(P[it.id]?.box>=2), answer=()=>w?(prod?w.he:w.ru):typeof it.right=='function'?it.right():it.right;
+ const task=w?(prod?w.ru:w.he):typeof it.q=='function'?it.q():it.q;
+ screen(`<p>${n+1} из ${q.length} · ${it.cat}</p><h2 dir="auto">${esc(task)}</h2>`);
+ let done=false;
+ const finish=good=>{done=true;track(it.id,good,it.label);if(!good&&!it.again)q.push({...it,again:true});
+  box.insertAdjacentHTML('beforeend',`<p>${good?'Верно':'Правильный ответ:'}</p><h3 dir="rtl">${esc(it.build||answer())}</h3>`);btn('Дальше',()=>run(q,n+1,right+good,name),'main')};
+ if(it.build){const target=it.build.split(' ');let got=[];
+  box.insertAdjacentHTML('beforeend','<h3 id="out" dir="rtl">…</h3><div id="bank" dir="rtl" style="display:flex;flex-wrap:wrap;gap:6px"></div>');
+  shuffle(target).forEach(t=>{const b=document.createElement('button');b.textContent=t;b.style.width='auto';$('#bank').append(b);b.onclick=()=>{if(done)return;got.push(t);b.remove();$('#out').textContent=got.join(' ');if(got.length==target.length)finish(got.join(' ')===it.build)}});
+  btn('Начать заново',()=>{if(!done)run(q,n,right,name)},'link')}
+ else (w?some(answer(),words.map(x=>prod?x.he:x.ru)):it.opts()).forEach(o=>{const b=btn(o,()=>{if(done)return;const good=o===answer();b.className=good?'ok':'no';finish(good)});b.dir='auto'});
+ back(trainer);
+}
+function stats(){
+ mode='stats';const all=items(), days=G.days||{};
+ const bar=(name,list)=>{const known=list.filter(x=>P[x.id]?.box>=4).length, learning=list.filter(x=>P[x.id]).length-known, pc=v=>v/(list.length||1)*100;
+  return `<p>${esc(name)}<br><small>закреплено ${known}, в работе ${learning}, новых ${list.length-known-learning}</small></p><div style="display:flex;height:12px;border-radius:6px;overflow:hidden;background:var(--line)"><i style="width:${pc(known)}%;background:#1f9d68"></i><i style="width:${pc(learning)}%;background:#e8a82e"></i></div>`};
+ const last=[...Array(14)].map((_,i)=>{const t=new Date(Date.now()-(13-i)*864e5);return [t.getDate(),days[t.toLocaleDateString('sv')]||[0,0]]});
+ const max=Math.max(1,...last.map(x=>x[1][1])), ok=Object.values(P).reduce((s,p)=>s+p.ok,0), total=Object.values(P).reduce((s,p)=>s+p.ok+p.err,0);
+ const hard=all.filter(x=>P[x.id]?.err&&P[x.id].box<4).sort((a,b)=>P[b.id].err-P[a.id].err).slice(0,10);
+ screen(`<h2>Мой прогресс</h2><p>Верных ответов за всё время: ${total?Math.round(ok/total*100):0}% из ${total}</p>${bar('Всего',all)}
+ <h3>Ответы за 14 дней</h3><div style="display:flex;align-items:flex-end;gap:3px;height:110px">${last.map(([n,v])=>`<div style="flex:1;text-align:center;font-size:11px" title="${v[0]} из ${v[1]}"><div style="height:${v[1]/max*85}px;background:var(--blue);border-radius:4px"></div>${n}</div>`).join('')}</div>
+ <h3>По навыкам</h3>${['Слова','Глаголы','Грамматика','Предложения','Время'].map(c=>bar(c,all.filter(x=>x.cat===c))).join('')}
+ <h3>Слова по урокам</h3>${D.lessons.map(l=>bar((l.n?l.n+'. ':'')+l.title,l.words.map(w=>({id:key(w)})))).join('')}
+ <h3>Чаще всего ошибки</h3>${hard.map(x=>`<p dir="auto">${esc(x.label)} (${P[x.id].err})</p>`).join('')||'<p>Пока нет.</p>'}`);back();
 }
 fetch('data.json',{cache:'no-store'}).then(r=>r.json()).then(d=>{D=d;load();render();sync()}).catch(()=>box.textContent='Не найден data.json. Загрузите его в репозиторий рядом с index.html.');
 </script></body></html>
