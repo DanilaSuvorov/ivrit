@@ -13,6 +13,9 @@ button:hover,:focus-visible{border-color:var(--blue)}
 .he{font:700 48px/1.5 'Frank Ruhl Libre',serif;text-align:center;direction:rtl}
 .card{background:var(--card);border-radius:22px;padding:20px;text-align:center}
 .passed{border:2px solid #1f9d68;background:color-mix(in srgb,#1f9d68 14%,var(--card))}.ok{background:#167a52;color:#fff}.no{background:#b72f55;color:#fff}
+#card{position:relative;min-height:320px;display:flex;flex-direction:column;justify-content:center;touch-action:pan-y;user-select:none;cursor:grab;border:3px solid var(--line);transition:transform .2s,border-color .2s}
+#card.drag{transition:none}#card.flip{animation:flip .25s}@keyframes flip{from{transform:rotateX(75deg)}}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 </style></head><body><main id="box">Загружаю уроки…</main>
 <script>
 const $=s=>document.querySelector(s), box=$('#box');
@@ -63,6 +66,7 @@ function track(k,good,label){const p=P[k]||{box:0,err:0,ok:0};p.t=label;const da
 function render(){
  mode='home';const d=due();screen(`<h1>Наверстать иврит</h1><p>Пройдено уроков и тем: ${D.lessons.filter(passed).length} из ${D.lessons.length}</p>`);
  if(d.length)btn(`Повторить слова: ${d.length}`,()=>test(shuffle(d).slice(0,20),render),'main');
+ btn('Заучивание карточками',()=>cards(D.lessons.flatMap(l=>l.words),render),'main');
  btn('Тренажёр: всё пройденное',trainer,'main');
  D.lessons.forEach(l=>{const k=l.words.filter(w=>P[key(w)]?.ok).length;btn(`${passed(l)?'✅ ':''}${l.n?`Урок ${l.n}. `:''}${l.title} (${passed(l)?'пройден':k+' из '+l.words.length})`,()=>lesson(l),passed(l)?'passed':'')});
  btn('Мой прогресс',stats);btn('Синхронизация',backup,'link');
@@ -72,6 +76,7 @@ function lesson(l){
  (l.grammar||[]).forEach(g=>btn('Грамматика: '+g.title+(isDone(g.title)?' ✓':''),()=>grammar(l,g)));
  box.insertAdjacentHTML('beforeend',`<p>${passed(l)?'✅ Урок пройден':'Чтобы урок засчитался: все темы грамматики и «Проверить себя».'}</p>`);
  if(isDone('test:'+l.title)||(l.grammar||[]).some(g=>isDone(g.title)))btn('Перепройти урок',()=>{setDone('test:'+l.title,false);(l.grammar||[]).forEach(g=>setDone(g.title,false));lesson(l)},'link');
+ btn('Карточки: знаю / не знаю',()=>cards(l.words,()=>lesson(l)),'main');
  btn('Учить слова',()=>learn(l,0),'main');btn('Проверить себя',()=>test(shuffle(l.words),()=>lesson(l),()=>setDone('test:'+l.title,true)));
 }
 function learn(l,i){
@@ -149,6 +154,40 @@ function stats(){
  <h3>По навыкам</h3>${['Слова','Глаголы','Грамматика','Предложения','Время'].map(c=>bar(c,all.filter(x=>x.cat===c))).join('')}
  <h3>Слова по урокам</h3>${D.lessons.map(l=>bar((l.n?l.n+'. ':'')+l.title,l.words.map(w=>({id:key(w)})))).join('')}
  <h3>Чаще всего ошибки</h3>${hard.map(x=>`<p dir="auto">${esc(x.label)} (${P[x.id].err})</p>`).join('')||'<p>Пока нет.</p>'}`);back();
+}
+let onKey=null, ruFirst=false;
+document.addEventListener('keydown',e=>{if(mode!=='cards'||!onKey)return;const a={ArrowRight:'yes',ArrowLeft:'no',' ':'flip'}[e.key];if(a){e.preventDefault();onKey(a)}});
+function cards(set,exit,again){
+ const all=[...new Map(set.map(w=>[key(w),w])).values()];
+ let queue=shuffle(again||all.filter(w=>P[key(w)]?.card!==2)), i=0, hist=[];
+ const count=v=>all.filter(w=>P[key(w)]?.card===v).length;
+ const show=()=>{
+  mode='cards';const w=queue[i];
+  if(!w){onKey=null;const rest=queue.filter(w=>P[key(w)]?.card===1);
+   screen(`<h2>${rest.length?'Круг окончен':'Все карточки выучены'}</h2><p>✅ Точно знаю: ${count(2)} из ${all.length}<br>🔁 Ещё учу: ${count(1)}</p>`);
+   if(rest.length)btn(`Ещё круг с трудными: ${rest.length}`,()=>cards(all,exit,rest),'main');
+   else btn('Проверить себя тестом',()=>test(shuffle(all),exit),'main');
+   btn('Пройти все заново',()=>cards(all,exit,all));back(exit);return}
+  let flipped=false;
+  screen(`<p>${i+1} из ${queue.length} · знаю ${count(2)} · учу ${count(1)}</p><div id="card" class="card"></div><div class="pair"></div>`);
+  const c=$('#card'), face=()=>{const heSide=flipped===ruFirst;
+   c.innerHTML=(heSide?`<div class="he">${esc(w.he)}</div><div class="he">${esc(w.plain||bare(w.he))}</div>`:`<h2>${esc(w.ru)}</h2>`)+(flipped?`<p>[${esc(w.tr)}]</p><p dir="rtl">${esc(w.ex)}</p>`:'<p><small>нажмите, чтобы перевернуть</small></p>')};
+  const flip=()=>{flipped=!flipped;face();c.classList.remove('flip');void c.offsetWidth;c.classList.add('flip')};
+  let busy=false;
+  const answer=good=>{if(busy)return;busy=true;const k=key(w);hist.push([k,P[k]&&{...P[k]}]);mark(w,good);P[k].card=good?2:1;store.set('progress',P);
+   c.style.transform=`translateX(${good?120:-120}%) rotate(${good?14:-14}deg)`;c.style.borderColor=good?'#1f9d68':'#e8a82e';setTimeout(()=>{if(mode==='cards'){i++;show()}},200)};
+  face();onKey=a=>a=='flip'?flip():answer(a=='yes');
+  let x0=null,dx=0;
+  c.onpointerdown=e=>{x0=e.clientX;dx=0;c.setPointerCapture(e.pointerId);c.classList.add('drag')};
+  c.onpointermove=e=>{if(x0===null)return;dx=e.clientX-x0;c.style.transform=`translateX(${dx}px) rotate(${dx/25}deg)`;c.style.borderColor=dx>40?'#1f9d68':dx<-40?'#e8a82e':''};
+  c.onpointerup=c.onpointercancel=e=>{if(x0===null)return;x0=null;c.classList.remove('drag');if(Math.abs(dx)>90)return answer(dx>0);c.style.transform=c.style.borderColor='';if(Math.abs(dx)<8&&e.type==='pointerup')flip()};
+  const pair=box.querySelector('.pair');
+  [['← Ещё учу',()=>answer(false)],['Знаю →',()=>answer(true)]].forEach(([t,f])=>pair.append(btn(t,f)));
+  btn('🔊 Озвучить',()=>say(w.he));
+  if(hist.length)btn('↩ Вернуть прошлую карточку',()=>{const [k,old]=hist.pop();if(old)P[k]=old;else delete P[k];store.set('progress',P);i--;show()},'link');
+  btn(ruFirst?'Сначала показывать иврит':'Сначала показывать русский',()=>{ruFirst=!ruFirst;show()},'link');back(exit);
+ };
+ show();
 }
 fetch('data.json',{cache:'no-store'}).then(r=>r.json()).then(d=>{D=d;load();render();sync()}).catch(()=>box.textContent='Не найден data.json. Загрузите его в репозиторий рядом с index.html.');
 </script></body></html>
